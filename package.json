@@ -1,0 +1,24 @@
+{
+  "name": "trackbar-server",
+  "version": "1.0.0",
+  "description": "TRACKBAR — серверная версия с зашифрованной базой данных",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "tg:webhook": "node tg-webhook.js",
+    "genkey": "node -e \"const c=require('crypto');console.log('DB_ENCRYPTION_KEY=' + c.randomBytes(32).toString('hex'));console.log('TELEGRAM_WEBHOOK_SECRET=' + c.randomBytes(24).toString('hex'))\""
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "better-sqlite3-multiple-ciphers": "^11.8.1",
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0"
+  }
+}
