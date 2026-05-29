@@ -1,0 +1,1835 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trackbar">
+<meta name="mobile-web-app-capable" content="yes">
+<title>TRACKBAR — свободный контроль</title>
+<script>
+  // Применяем сохранённую тему ДО отрисовки страницы, чтобы избежать вспышки.
+  // По умолчанию — светлая.
+  (function() {
+    try {
+      var theme = localStorage.getItem('trackbar:theme') || 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+      // Обновляем meta theme-color (цвет верхней панели мобильного браузера)
+      var darkMode = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', darkMode ? '#0e0d0b' : '#f4f1ea');
+    } catch (e) {}
+  })();
+</script>
+<!-- PWA: иконка приложения, встроена как SVG в data URL -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230a0a0a'/><rect x='15' y='40' width='70' height='20' rx='4' fill='%23f4f1ea'/><rect x='15' y='40' width='42' height='20' rx='4' fill='%23ff5722'/></svg>">
+<link rel="apple-touch-icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230a0a0a'/><rect x='15' y='40' width='70' height='20' rx='4' fill='%23f4f1ea'/><rect x='15' y='40' width='42' height='20' rx='4' fill='%23ff5722'/></svg>">
+<!--
+  ============================================================
+  TRACKBAR — Серверная версия v1.0
+  ============================================================
+  Этот файл — клиентская часть. Данные хранятся НЕ в браузере,
+  а в зашифрованной базе на сервере (см. server.js / db.js).
+  Файл отдаётся сервером по адресу "/".
+
+  Что важно знать:
+  - Данные синхронизированы между всеми устройствами
+  - Клиент открывает ссылку на заказ со своего телефона
+  - Бэкап: кнопка "Скачать бэкап" в настройках либо копия файла БД
+  ============================================================
+-->
+<style>
+  :root {
+    --ink: #0a0a0a;
+    --ink-2: #1a1a1a;
+    --ink-3: #2a2a2a;
+    --paper: #f4f1ea;
+    --paper-2: #ebe7dc;
+    --paper-3: #ddd7c7;
+    --accent: #ff5722;
+    --accent-2: #ff7849;
+    --green: #2d7a3e;
+    --muted: #6b6657;
+    --muted-2: #9a9484;
+    --line: rgba(10,10,10,0.08);
+    --line-2: rgba(10,10,10,0.15);
+    --radius: 4px;
+    --radius-lg: 8px;
+    --shadow: 0 1px 0 rgba(10,10,10,0.04), 0 8px 24px -12px rgba(10,10,10,0.15);
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --display: 'Fraunces', 'Times New Roman', serif;
+    --body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="auto"] {
+      --ink: #f4f1ea;
+      --ink-2: #ddd7c7;
+      --ink-3: #c4bda8;
+      --paper: #0e0d0b;
+      --paper-2: #1a1815;
+      --paper-3: #2a2620;
+      --line: rgba(244,241,234,0.08);
+      --line-2: rgba(244,241,234,0.15);
+      --muted: #9a9484;
+      --muted-2: #6b6657;
+      --shadow: 0 1px 0 rgba(244,241,234,0.04), 0 8px 24px -12px rgba(0,0,0,0.5);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink: #f4f1ea;
+    --ink-2: #ddd7c7;
+    --ink-3: #c4bda8;
+    --paper: #0e0d0b;
+    --paper-2: #1a1815;
+    --paper-3: #2a2620;
+    --line: rgba(244,241,234,0.08);
+    --line-2: rgba(244,241,234,0.15);
+    --muted: #9a9484;
+    --muted-2: #6b6657;
+    --shadow: 0 1px 0 rgba(244,241,234,0.04), 0 8px 24px -12px rgba(0,0,0,0.5);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: var(--body);
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  /* ---------- Глобальные элементы ---------- */
+  .app { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+  .container { width: 100%; max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  @media (max-width: 600px) { .container { padding: 0 16px; } }
+
+  .display { font-family: var(--display); font-weight: 400; letter-spacing: -0.02em; line-height: 1.05; }
+  .mono { font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .muted { color: var(--muted); }
+
+  /* ---------- Кнопки ---------- */
+  button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px 20px; font-size: 14px; font-weight: 500;
+    border-radius: var(--radius); transition: all 0.15s ease;
+    border: 1px solid transparent; min-height: 44px; white-space: nowrap;
+  }
+  .btn-primary { background: var(--ink); color: var(--paper); }
+  .btn-primary:hover { background: var(--ink-2); transform: translateY(-1px); }
+  .btn-secondary { background: transparent; color: var(--ink); border-color: var(--line-2); }
+  .btn-secondary:hover { background: var(--paper-2); }
+  .btn-accent { background: var(--accent); color: white; }
+  .btn-accent:hover { background: var(--accent-2); }
+  .btn-ghost { color: var(--muted); padding: 8px 12px; }
+  .btn-ghost:hover { color: var(--ink); }
+  .btn-sm { padding: 8px 14px; font-size: 13px; min-height: 36px; }
+  .btn-block { width: 100%; }
+  .btn-danger { color: #c0392b; }
+  .btn-danger:hover { background: rgba(192,57,43,0.08); }
+
+  /* ---------- Поля ввода ---------- */
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; color: var(--ink); }
+  .field .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .input, .textarea, .select {
+    width: 100%; padding: 12px 14px; font-family: inherit; font-size: 15px;
+    background: var(--paper); color: var(--ink);
+    border: 1px solid var(--line-2); border-radius: var(--radius);
+    transition: border-color 0.15s ease; min-height: 44px;
+  }
+  .input:focus, .textarea:focus, .select:focus { outline: none; border-color: var(--ink); }
+  .textarea { min-height: 80px; resize: vertical; font-family: inherit; }
+
+  /* ---------- Header ---------- */
+  .header {
+    border-bottom: 1px solid var(--line);
+    padding: 16px 0; position: sticky; top: 0; z-index: 50;
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .logo {
+    font-family: var(--display); font-weight: 500; font-size: 22px;
+    letter-spacing: -0.04em; display: flex; align-items: center; gap: 8px;
+  }
+  .logo-mark {
+    display: inline-block; width: 28px; height: 14px; position: relative;
+    background: var(--ink); border-radius: 2px;
+  }
+  .logo-mark::after {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0;
+    width: 60%; background: var(--accent); border-radius: 2px;
+  }
+  .header-nav { display: flex; align-items: center; gap: 4px; }
+
+  /* ---------- Landing ---------- */
+  .hero { padding: 80px 0 60px; }
+  .hero-eyebrow {
+    font-family: var(--mono); font-size: 11px; color: var(--accent);
+    letter-spacing: 0.16em; text-transform: uppercase; margin-bottom: 24px;
+  }
+  .hero h1 {
+    font-family: var(--display); font-weight: 400;
+    font-size: clamp(40px, 7vw, 80px); line-height: 0.95;
+    letter-spacing: -0.03em; max-width: 900px; margin-bottom: 24px;
+  }
+  .hero h1 em { font-style: italic; color: var(--accent); }
+  .hero-sub {
+    font-size: 18px; line-height: 1.5; color: var(--muted);
+    max-width: 560px; margin-bottom: 40px;
+  }
+  .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; }
+
+  .hero-demo {
+    margin-top: 80px; padding: 32px; background: var(--paper-2);
+    border-radius: var(--radius-lg); border: 1px solid var(--line);
+  }
+  .hero-demo-label {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    margin-bottom: 20px;
+  }
+  .hero-demo-dot { width: 6px; height: 6px; background: var(--green); border-radius: 50%; }
+
+  /* ---------- Прогресс-бар (центральная фича) ---------- */
+  .tracker { padding: 24px 0; }
+  .tracker-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 32px; flex-wrap: wrap; gap: 12px; }
+  .tracker-title { font-family: var(--display); font-size: 28px; font-weight: 400; letter-spacing: -0.02em; }
+  .tracker-id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  .progress-wrap { position: relative; padding: 32px 0 16px; }
+  .progress-line {
+    position: absolute; top: 50%; left: 16px; right: 16px;
+    height: 2px; background: var(--line-2); transform: translateY(-50%);
+  }
+  .progress-line-fill {
+    position: absolute; top: 0; left: 0; height: 100%;
+    background: var(--ink); transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .progress-steps { display: flex; justify-content: space-between; position: relative; gap: 4px; }
+  .progress-step { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; }
+  .progress-dot {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--paper); border: 2px solid var(--line-2);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    margin-bottom: 12px; transition: all 0.3s ease; flex-shrink: 0;
+    position: relative; z-index: 2;
+  }
+  .progress-step.done .progress-dot {
+    background: var(--ink); border-color: var(--ink); color: var(--paper);
+  }
+  .progress-step.active .progress-dot {
+    background: var(--paper); border-color: var(--accent); color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+    50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 10%, transparent); }
+  }
+  .progress-step-label {
+    font-size: 13px; font-weight: 500; text-align: center;
+    max-width: 110px; line-height: 1.3;
+  }
+  .progress-step-time {
+    font-family: var(--mono); font-size: 10px; color: var(--muted);
+    margin-top: 4px;
+  }
+  .progress-step.active .progress-step-label { color: var(--accent); }
+  .progress-step.pending .progress-step-label { color: var(--muted); }
+
+  @media (max-width: 600px) {
+    .progress-wrap { padding: 16px 0; }
+    .progress-steps { flex-direction: column; gap: 0; }
+    .progress-line { display: none; }
+    .progress-step {
+      flex-direction: row; align-items: center; gap: 14px;
+      width: 100%; padding: 12px 0; position: relative;
+    }
+    .progress-step:not(:last-child)::after {
+      content: ''; position: absolute; left: 15px; top: 50px; bottom: -8px;
+      width: 2px; background: var(--line-2);
+    }
+    .progress-step.done:not(:last-child)::after { background: var(--ink); }
+    .progress-dot { margin-bottom: 0; }
+    .progress-step-label { max-width: none; text-align: left; flex: 1; }
+    .progress-step-time { margin-top: 0; }
+    .progress-step-content { display: flex; justify-content: space-between; align-items: center; flex: 1; gap: 12px; }
+  }
+
+  /* ---------- Карточки ---------- */
+  .card {
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: var(--radius-lg); padding: 24px; margin-bottom: 16px;
+    transition: border-color 0.15s ease;
+  }
+  .card-hover:hover { border-color: var(--line-2); }
+  .card-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .card-title { font-family: var(--display); font-size: 22px; font-weight: 400; letter-spacing: -0.01em; }
+  .card-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+  /* ---------- Дашборд ---------- */
+  .dashboard { padding: 32px 0; }
+  .page-header { margin-bottom: 32px; }
+  .page-title { font-family: var(--display); font-size: 36px; font-weight: 400; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .page-sub { color: var(--muted); font-size: 15px; }
+
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px; margin-bottom: 32px;
+  }
+  .stat {
+    background: var(--paper-2); padding: 20px;
+    border-radius: var(--radius-lg); border: 1px solid var(--line);
+  }
+  .stat-label { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-bottom: 8px; }
+  .stat-value { font-family: var(--display); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; }
+  .stat-value-accent { color: var(--accent); }
+
+  .section-title {
+    font-family: var(--display); font-size: 24px; font-weight: 400;
+    letter-spacing: -0.01em; margin-bottom: 16px;
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  }
+
+  /* ---------- Список треков ---------- */
+  .track-list { display: flex; flex-direction: column; gap: 12px; }
+  .track-item {
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: var(--radius-lg); padding: 20px;
+    transition: all 0.15s ease; cursor: pointer;
+  }
+  .track-item:hover { border-color: var(--ink); transform: translateY(-1px); box-shadow: var(--shadow); }
+  .track-item-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 12px; }
+  .track-item-title { font-weight: 500; font-size: 16px; }
+  .track-item-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .track-item-progress { margin-top: 12px; }
+  .mini-progress { height: 4px; background: var(--paper-3); border-radius: 2px; overflow: hidden; }
+  .mini-progress-fill { height: 100%; background: var(--ink); transition: width 0.6s ease; }
+  .track-item-status { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .track-item.complete .mini-progress-fill { background: var(--green); }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 10px;
+    padding: 4px 10px; border-radius: 100px;
+    background: var(--paper-2); color: var(--ink);
+  }
+  .status-pill.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+  .status-pill.done { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+  .status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  /* ---------- Auth & Forms ---------- */
+  .auth-page { min-height: calc(100vh - 80px); display: flex; align-items: center; justify-content: center; padding: 40px 16px; }
+  .auth-card { width: 100%; max-width: 420px; }
+  .auth-title { font-family: var(--display); font-size: 36px; font-weight: 400; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .auth-sub { color: var(--muted); margin-bottom: 32px; }
+  .auth-switch { margin-top: 24px; text-align: center; font-size: 14px; color: var(--muted); }
+  .auth-switch a { color: var(--ink); text-decoration: underline; cursor: pointer; }
+
+  /* ---------- Modal ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(10,10,10,0.4);
+    z-index: 100; display: flex; align-items: center; justify-content: center;
+    padding: 16px; animation: fadeIn 0.2s ease;
+  }
+  .modal {
+    background: var(--paper); border-radius: var(--radius-lg);
+    width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto;
+    padding: 32px; box-shadow: 0 24px 64px -16px rgba(0,0,0,0.3);
+    animation: slideUp 0.25s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  .modal-title { font-family: var(--display); font-size: 24px; font-weight: 400; letter-spacing: -0.01em; }
+  .modal-close { font-size: 24px; line-height: 1; color: var(--muted); padding: 4px 8px; }
+
+  /* ---------- Steps editor ---------- */
+  .step-editor-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .step-editor-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px; background: var(--paper-2); border-radius: var(--radius);
+  }
+  .step-editor-num {
+    width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--paper);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 11px; flex-shrink: 0;
+  }
+  .step-editor-input { flex: 1; border: none; background: transparent; font-size: 15px; padding: 4px 0; color: var(--ink); }
+  .step-editor-input:focus { outline: none; }
+  .step-editor-remove { color: var(--muted); padding: 6px; font-size: 18px; line-height: 1; }
+  .step-editor-remove:hover { color: #c0392b; }
+
+  /* ---------- Public track view ---------- */
+  .public-page { padding: 32px 0 64px; }
+  .public-business {
+    display: flex; align-items: center; gap: 12px;
+    padding-bottom: 24px; border-bottom: 1px solid var(--line); margin-bottom: 32px;
+  }
+  .business-avatar {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: var(--ink); color: var(--paper);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--display); font-size: 20px; font-weight: 500;
+  }
+  .business-name { font-weight: 500; font-size: 16px; }
+  .business-meta { font-size: 13px; color: var(--muted); }
+
+  .timeline {
+    margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line);
+  }
+  .timeline h3 { font-family: var(--display); font-size: 20px; font-weight: 400; margin-bottom: 16px; }
+  .timeline-event {
+    display: flex; gap: 16px; padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .timeline-event:last-child { border-bottom: none; }
+  .timeline-time { font-family: var(--mono); font-size: 11px; color: var(--muted); width: 80px; flex-shrink: 0; padding-top: 2px; }
+  .timeline-text { flex: 1; font-size: 14px; }
+
+  /* ---------- Empty state ---------- */
+  .empty {
+    text-align: center; padding: 64px 20px;
+    border: 1px dashed var(--line-2); border-radius: var(--radius-lg);
+  }
+  .empty-title { font-family: var(--display); font-size: 24px; margin-bottom: 8px; }
+  .empty-sub { color: var(--muted); margin-bottom: 24px; }
+
+  /* ---------- Toast ---------- */
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--ink); color: var(--paper);
+    padding: 12px 20px; border-radius: var(--radius);
+    font-size: 14px; z-index: 200;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    animation: toastIn 0.3s ease;
+    max-width: calc(100vw - 32px);
+  }
+  @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 20px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+  /* ---------- Share box ---------- */
+  .share-box {
+    background: var(--paper-2); padding: 16px;
+    border-radius: var(--radius); margin: 16px 0;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .share-link {
+    flex: 1; font-family: var(--mono); font-size: 12px;
+    color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background: transparent; border: none;
+  }
+
+  /* ---------- Loading ---------- */
+  .loading { text-align: center; padding: 80px 20px; color: var(--muted); }
+  .spinner {
+    width: 24px; height: 24px; border: 2px solid var(--line-2);
+    border-top-color: var(--ink); border-radius: 50%;
+    animation: spin 0.8s linear infinite; margin: 0 auto 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- Footer ---------- */
+  .footer {
+    border-top: 1px solid var(--line);
+    padding: 24px 0; margin-top: 64px;
+    font-size: 13px; color: var(--muted);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  }
+
+  /* ---------- Hidden ---------- */
+  .hidden { display: none !important; }
+
+  /* ---------- Mobile tweaks ---------- */
+  @media (max-width: 600px) {
+    .hero { padding: 40px 0 32px; }
+    .page-title { font-size: 28px; }
+    .card { padding: 16px; }
+    .modal { padding: 20px; }
+    .stat-value { font-size: 24px; }
+    .header { padding: 12px 0; }
+    .logo { font-size: 18px; }
+    .btn-ghost.hide-mobile { display: none; }
+  }
+
+  /* ---------- Theme toggle ---------- */
+  .theme-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: transparent; color: var(--muted);
+    transition: all 0.2s ease;
+  }
+  .theme-toggle:hover { background: var(--paper-2); color: var(--ink); }
+  .theme-toggle svg { width: 18px; height: 18px; }
+
+  /* ---------- Accessibility ---------- */
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+<style>
+  /* ---------- Комментарии ---------- */
+  .comments-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+  .comment { padding: 12px 14px; border-radius: 12px; background: var(--paper-2); border: 1px solid var(--line); border-left: 3px solid var(--line-2); }
+  .comment.business { border-left-color: var(--ink); }
+  .comment.customer { border-left-color: var(--accent, #5b7cfa); }
+  .comment-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .comment-author { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .comment-time { font-size: 12px; color: var(--muted); }
+  .comment-text { font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .comment-actions { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  .comment-form { display: flex; flex-direction: column; gap: 8px; }
+  .comment-form textarea, .comment-text textarea { resize: vertical; min-height: 42px; font-family: inherit; font-size: 14px; width: 100%; }
+  .comment-empty { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+</style>
+<style>
+  /* ---------- Telegram ---------- */
+  .tg-card { margin-top: 16px; }
+  .tg-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tg-links { display: flex; gap: 4px; flex-wrap: wrap; }
+  .consent-row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); margin: 12px 0; cursor: pointer; }
+  .consent-row input { margin-top: 2px; flex-shrink: 0; }
+  .consent-row a { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script>
+/* ============================================================
+   TRACKBAR — рабочий прототип v0.1 (ЛОКАЛЬНАЯ ВЕРСИЯ)
+   Архитектура: vanilla JS, hash-router, localStorage браузера
+   Данные хранятся на этом устройстве, в этом браузере.
+   ============================================================ */
+
+// ---------- STORAGE LAYER ----------
+// Локальная версия — данные хранятся в localStorage браузера на этом устройстве.
+// Это значит: данные сохраняются между визитами в этом браузере, но не передаются
+// на другие устройства. Подробнее см. README в начале файла.
+const STORAGE_PREFIX = 'trackbar:';
+const Store = {
+  async get(key) {
+    try {
+      const raw = localStorage.getItem(STORAGE_PREFIX + key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  },
+  async set(key, value) {
+    try {
+      localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      console.error('Storage set failed:', e);
+      if (e.name === 'QuotaExceededError') {
+        alert('Хранилище браузера переполнено. Удалите старые данные.');
+      }
+      return false;
+    }
+  },
+  async list(prefix) {
+    try {
+      const fullPrefix = STORAGE_PREFIX + prefix;
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(fullPrefix)) {
+          keys.push(k.slice(STORAGE_PREFIX.length));
+        }
+      }
+      return keys;
+    } catch (e) { return []; }
+  },
+  async delete(key) {
+    try {
+      localStorage.removeItem(STORAGE_PREFIX + key);
+      return true;
+    } catch (e) { return false; }
+  },
+  // Утилита: экспорт всех данных приложения в JSON (для бэкапа / переноса)
+  exportAll() {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(STORAGE_PREFIX)) {
+        data[k.slice(STORAGE_PREFIX.length)] = localStorage.getItem(k);
+      }
+    }
+    return data;
+  },
+  // Утилита: импорт данных из JSON-бэкапа
+  importAll(data) {
+    for (const [k, v] of Object.entries(data)) {
+      localStorage.setItem(STORAGE_PREFIX + k, v);
+    }
+  },
+  // Утилита: полная очистка данных приложения
+  clearAll() {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(STORAGE_PREFIX)) toRemove.push(k);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+  }
+};
+
+// ---------- THEME ----------
+// Управление темами: light (по умолчанию), dark, auto (как в системе).
+// Тема применяется в <head> до отрисовки, чтобы избежать вспышки.
+const Theme = {
+  get() {
+    try { return localStorage.getItem('trackbar:theme') || 'light'; }
+    catch (e) { return 'light'; }
+  },
+  set(theme) {
+    try { localStorage.setItem('trackbar:theme', theme); } catch (e) {}
+    document.documentElement.setAttribute('data-theme', theme);
+    const darkMode = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', darkMode ? '#0e0d0b' : '#f4f1ea');
+  },
+  cycle() {
+    const order = ['light', 'dark', 'auto'];
+    const next = order[(order.indexOf(this.get()) + 1) % order.length];
+    this.set(next);
+    const labels = { light: 'Светлая тема', dark: 'Тёмная тема', auto: 'Авто (как в системе)' };
+    toast(labels[next]);
+    // Перерисовываем кнопку, чтобы иконка обновилась
+    const btn = document.getElementById('theme-toggle-btn');
+    if (btn) btn.innerHTML = Theme.iconHtml();
+  },
+  iconHtml() {
+    const t = this.get();
+    if (t === 'light') {
+      // солнце
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+    }
+    if (t === 'dark') {
+      // луна
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    }
+    // auto — половинка
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>';
+  },
+  titleHtml() {
+    const t = this.get();
+    const labels = { light: 'Светлая · нажмите для смены', dark: 'Тёмная · нажмите для смены', auto: 'Авто · нажмите для смены' };
+    return labels[t];
+  }
+};
+// Если выбран режим "auto" — реагируем на смену системной темы
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (Theme.get() === 'auto') Theme.set('auto');
+  });
+}
+
+
+// Стабильный токен «комментатора» для этого браузера
+// (даёт клиенту право редактировать/удалять СВОИ комментарии)
+function commenterToken() {
+  try {
+    let t = localStorage.getItem('tb_commenter');
+    if (!t) {
+      t = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : 'c_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      localStorage.setItem('tb_commenter', t);
+    }
+    return t;
+  } catch (e) { return 'c_anon'; }
+}
+
+// ---------- API CLIENT ----------
+// СЕРВЕРНАЯ ВЕРСИЯ: данные хранятся в зашифрованной базе на сервере.
+// TrackbarDB обращается к REST API. Имена и сигнатуры методов те же,
+// что и в локальной версии, поэтому весь интерфейс ниже работает без изменений.
+const api = {
+  async req(method, url, body) {
+    const opts = { method, credentials: 'same-origin', headers: {} };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch('/api' + url, opts);
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    return { ok: res.ok, status: res.status, data: data || {} };
+  },
+  get(url) { return this.req('GET', url); },
+  post(url, body) { return this.req('POST', url, body); },
+  patch(url, body) { return this.req('PATCH', url, body); },
+  del(url) { return this.req('DELETE', url); }
+};
+
+const TrackbarDB = {
+  // ---- Auth ----
+  async register({ name, email, password, consent }) {
+    const r = await api.post('/auth/register', { name, email, password, consent });
+    if (r.status === 409) return { error: 'exists' };
+    if (!r.ok) return { error: r.data.error || 'server', message: r.data.message };
+    return { business: r.data.business };
+  },
+  async login({ email, password }) {
+    const r = await api.post('/auth/login', { email, password });
+    if (!r.ok) return { error: r.data.error || 'invalid' };
+    return { business: r.data.business };
+  },
+  async getSession() {
+    const r = await api.get('/session');
+    return r.ok ? { business: r.data.business } : { business: null };
+  },
+  async clearSession() { await api.post('/auth/logout'); },
+
+  // ---- Конфиг и клиент (Telegram) ----
+  async getConfig() { const r = await api.get('/config'); return r.data || {}; },
+  async getCustomerSession() { const r = await api.get('/customer/session'); return r.ok ? { customer: r.data.customer } : { customer: null }; },
+  async telegramLogin(user, consent) { const r = await api.post('/customer/telegram-login', { auth: user, consent: !!consent }); return r.ok ? { customer: r.data.customer } : { error: r.data.error || 'invalid' }; },
+  async deleteCustomerAccount() { const r = await api.del('/customer/account'); return r.ok; },
+  async customerLogout() { await api.post('/customer/logout'); },
+  async listMyTracks() { const r = await api.get('/customer/tracks'); return r.data.tracks || []; },
+
+  // ---- Businesses ----
+  async getBusiness(id) {
+    const r = await api.get('/businesses/' + encodeURIComponent(id));
+    return r.data.business || null;
+  },
+
+  // ---- Templates ----
+  async createTemplate(_businessId, { name, steps }) {
+    const r = await api.post('/templates', { name, steps });
+    return r.data.template;
+  },
+  async listTemplates() {
+    const r = await api.get('/templates');
+    return r.data.templates || [];
+  },
+  async getTemplate(_businessId, id) {
+    const r = await api.get('/templates/' + encodeURIComponent(id));
+    return r.data.template || null;
+  },
+  async deleteTemplate(_businessId, id) {
+    await api.del('/templates/' + encodeURIComponent(id));
+    return true;
+  },
+
+  // ---- Tracks ----
+  async createTrack(_businessId, { templateId, customerName, customerContact }) {
+    const r = await api.post('/tracks', { templateId, customerName, customerContact });
+    if (!r.ok) throw new Error(r.data.error || 'create_failed');
+    return r.data.track;
+  },
+  async getTrack(id) {
+    const r = await api.get('/tracks/' + encodeURIComponent(String(id).toUpperCase()) + '?ct=' + encodeURIComponent(commenterToken()));
+    return r.data.track || null;
+  },
+  async listTracksByBusiness() {
+    const r = await api.get('/tracks');
+    return r.data.tracks || [];
+  },
+  async advanceTrack(id) {
+    const r = await api.post('/tracks/' + encodeURIComponent(String(id).toUpperCase()) + '/advance');
+    return r.data.track || null;
+  },
+  async rewindTrack(id) {
+    const r = await api.post('/tracks/' + encodeURIComponent(String(id).toUpperCase()) + '/rewind');
+    return r.data.track || null;
+  },
+  async addEvent(id, text) {
+    const r = await api.post('/tracks/' + encodeURIComponent(String(id).toUpperCase()) + '/events', { text });
+    return r.data.track || null;
+  },
+
+  // ---- Комментарии ----
+  async addComment(trackId, text) {
+    return await api.post('/tracks/' + encodeURIComponent(String(trackId).toUpperCase()) + '/comments', { text, ct: commenterToken() });
+  },
+  async editComment(trackId, cid, text) {
+    return await api.patch('/tracks/' + encodeURIComponent(String(trackId).toUpperCase()) + '/comments/' + encodeURIComponent(cid), { text, ct: commenterToken() });
+  },
+  async deleteComment(trackId, cid) {
+    return await api.del('/tracks/' + encodeURIComponent(String(trackId).toUpperCase()) + '/comments/' + encodeURIComponent(cid) + '?ct=' + encodeURIComponent(commenterToken()));
+  },
+
+  // ---- Данные (бэкап / удаление) ----
+  async exportData() {
+    const r = await api.get('/export');
+    return r.data.data || {};
+  },
+  async importData(data) {
+    await api.post('/import', { data });
+    return true;
+  },
+  async wipeAccount() {
+    await api.del('/account');
+    return true;
+  }
+};
+
+// ---------- ROUTER ----------
+const App = {
+  state: { route: '#/', business: null, customer: null, tgBot: null, tgEnabled: false },
+
+  async init() {
+    window.addEventListener('hashchange', () => this.render());
+    try {
+      const cfg = await TrackbarDB.getConfig();
+      this.state.tgBot = cfg.telegramBot || null;
+      this.state.tgEnabled = !!cfg.telegramLoginEnabled;
+    } catch (e) {}
+    const session = await TrackbarDB.getSession();
+    if (session && session.business) {
+      this.state.business = session.business;
+    }
+    try {
+      const cs = await TrackbarDB.getCustomerSession();
+      if (cs && cs.customer) this.state.customer = cs.customer;
+    } catch (e) {}
+    await this.render();
+  },
+
+  navigate(hash) { window.location.hash = hash; },
+
+  async render() {
+    const hash = window.location.hash || '#/';
+    this.state.route = hash;
+    const app = document.getElementById('app');
+    app.innerHTML = `
+      <header class="header"><div class="container header-inner">
+        <a class="logo" onclick="App.navigate('#/')" style="cursor:pointer;">
+          <span class="logo-mark"></span>TRACKBAR
+        </a>
+        <nav class="header-nav" id="header-nav"></nav>
+      </div></header>
+      <main id="main"></main>
+      <footer class="footer container">
+        <span>TRACKBAR — серверная версия · данные в зашифрованной базе</span>
+        <span><a onclick="App.navigate('#/privacy')" style="cursor:pointer;color:var(--muted);">Политика конфиденциальности</a></span>
+      </footer>
+    `;
+    this.renderNav();
+
+    // Route resolution
+    if (hash.startsWith('#/t/')) {
+      const trackId = hash.slice(4).split('?')[0];
+      await Views.publicTrack(trackId);
+    } else if (hash === '#/login') {
+      Views.login();
+    } else if (hash === '#/register') {
+      Views.register();
+    } else if (hash === '#/dashboard') {
+      if (!this.state.business) { this.navigate('#/login'); return; }
+      await Views.dashboard();
+    } else if (hash === '#/templates') {
+      if (!this.state.business) { this.navigate('#/login'); return; }
+      await Views.templates();
+    } else if (hash.startsWith('#/track/')) {
+      if (!this.state.business) { this.navigate('#/login'); return; }
+      const trackId = hash.slice(8);
+      await Views.businessTrackDetail(trackId);
+    } else if (hash === '#/my') {
+      await Views.myOrders();
+    } else if (hash === '#/privacy') {
+      Views.privacy();
+    } else {
+      Views.landing();
+    }
+  },
+
+  renderNav() {
+    const nav = document.getElementById('header-nav');
+    if (!nav) return;
+    const themeBtn = `<button id="theme-toggle-btn" class="theme-toggle" onclick="Theme.cycle()" aria-label="Переключить тему" title="${Theme.titleHtml()}">${Theme.iconHtml()}</button>`;
+    if (this.state.business) {
+      nav.innerHTML = `
+        <button class="btn btn-ghost btn-sm hide-mobile" onclick="App.navigate('#/dashboard')">Заказы</button>
+        <button class="btn btn-ghost btn-sm hide-mobile" onclick="App.navigate('#/templates')">Шаблоны</button>
+        ${themeBtn}
+        <button class="btn btn-ghost btn-sm" onclick="Views.openSettings()" title="Настройки и бэкап">⚙</button>
+        <button class="btn btn-ghost btn-sm" onclick="App.logout()">Выйти</button>
+      `;
+    } else {
+      nav.innerHTML = `
+        ${themeBtn}
+        <button class="btn btn-ghost btn-sm" onclick="App.navigate('#/login')">Войти</button>
+        <button class="btn btn-primary btn-sm" onclick="App.navigate('#/register')">Начать</button>
+      `;
+    }
+  },
+
+  async logout() {
+    await TrackbarDB.clearSession();
+    this.state.business = null;
+    this.navigate('#/');
+    toast('Вы вышли из системы');
+  }
+};
+
+// ---------- TOAST ----------
+function toast(text) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity 0.3s'; }, 2400);
+  setTimeout(() => t.remove(), 2800);
+}
+
+// ---------- MODAL ----------
+function showModal(title, contentHtml, onMount) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h2 class="modal-title">${title}</h2>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <div id="modal-content">${contentHtml}</div>
+    </div>
+  `;
+  backdrop.onclick = closeModal;
+  document.body.appendChild(backdrop);
+  if (onMount) onMount();
+}
+function closeModal() {
+  document.querySelectorAll('.modal-backdrop').forEach(m => m.remove());
+}
+
+// ---------- HELPERS ----------
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, m => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  }[m]));
+}
+function timeAgo(ts) {
+  const diff = Date.now() - ts;
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return 'только что';
+  if (m < 60) return `${m} мин назад`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} ч назад`;
+  const d = Math.floor(h / 24);
+  return `${d} дн назад`;
+}
+function formatTime(ts) {
+  const d = new Date(ts);
+  return d.toLocaleString('ru-RU', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+}
+function getInitials(name) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(s => s[0]).join('').toUpperCase();
+}
+function buildShareUrl(trackId) {
+  return `${window.location.origin}${window.location.pathname}#/t/${trackId}`;
+}
+
+// ---------- VIEWS ----------
+const Views = {
+
+  landing() {
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <section class="hero container">
+        <div class="hero-eyebrow">Beta · прототип</div>
+        <h1 class="display">Все ваши заказы<br>под контролем<br>в <em>одном окне</em>.</h1>
+        <p class="hero-sub">TRACKBAR — прозрачность процесса от обращения клиента до завершения. Клиент видит прогресс по ссылке — без приложений и регистраций.</p>
+        <div class="hero-cta">
+          <button class="btn btn-primary" onclick="App.navigate('#/register')">Создать бизнес-аккаунт</button>
+          <button class="btn btn-secondary" onclick="Views.showDemoTrack()">Посмотреть демо-трек</button>
+        </div>
+
+        <div class="hero-demo">
+          <div class="hero-demo-label">
+            <span class="hero-demo-dot"></span>
+            <span>Живой пример · автосервис "Карбюратор"</span>
+            <span style="margin-left:auto;" class="mono">Заказ #A7K3M9</span>
+          </div>
+          <div id="demo-tracker"></div>
+        </div>
+      </section>
+    `;
+    // Анимированный демо-прогресс
+    Views.renderProgressSteps('demo-tracker', [
+      { label: 'Принят в работу', completedAt: Date.now() - 7200000 },
+      { label: 'Диагностика', completedAt: Date.now() - 3600000 },
+      { label: 'Ремонт', completedAt: null },
+      { label: 'Тестирование', completedAt: null },
+      { label: 'Готов к выдаче', completedAt: null }
+    ], 2);
+  },
+
+  showDemoTrack() {
+    showModal('Это просто демо', `
+      <p style="margin-bottom: 20px; color: var(--muted);">В реальном прототипе клиент получает ссылку вида <code>trackbar.app/t/A7K3M9</code> по SMS или email. По этой ссылке открывается страница с прогресс-баром его заказа — без регистрации и приложений.</p>
+      <p style="margin-bottom: 20px; color: var(--muted);">Чтобы попробовать в действии, создайте бизнес-аккаунт, добавьте шаблон, создайте трек и откройте ссылку трека на телефоне.</p>
+      <button class="btn btn-primary btn-block" onclick="closeModal(); App.navigate('#/register');">Создать аккаунт</button>
+    `);
+  },
+
+  renderProgressSteps(containerId, steps, currentStep) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const total = steps.length;
+    const fillPct = total > 1 ? Math.min(100, (currentStep / (total - 1)) * 100) : 0;
+    container.innerHTML = `
+      <div class="progress-wrap">
+        <div class="progress-line"><div class="progress-line-fill" style="width: ${fillPct}%"></div></div>
+        <div class="progress-steps">
+          ${steps.map((step, i) => {
+            const state = i < currentStep ? 'done' : i === currentStep ? 'active' : 'pending';
+            const icon = state === 'done' ? '✓' : i + 1;
+            return `
+              <div class="progress-step ${state}">
+                <div class="progress-dot">${icon}</div>
+                <div class="progress-step-content">
+                  <div class="progress-step-label">${escapeHtml(step.label)}</div>
+                  <div class="progress-step-time">${step.completedAt ? formatTime(step.completedAt) : ''}</div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  register() {
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <div class="container auth-page"><div class="auth-card">
+        <h1 class="auth-title">Создайте бизнес-аккаунт</h1>
+        <p class="auth-sub">Это займёт 30 секунд. Никаких карт.</p>
+        <form onsubmit="Views.handleRegister(event)">
+          <div class="field">
+            <label>Название бизнеса</label>
+            <input class="input" id="reg-name" placeholder="Например: Автосервис Карбюратор" required>
+            <div class="hint">Это название клиенты увидят на странице трека</div>
+          </div>
+          <div class="field">
+            <label>Email</label>
+            <input class="input" type="email" id="reg-email" placeholder="you@business.com" required>
+          </div>
+          <div class="field">
+            <label>Пароль</label>
+            <input class="input" type="password" id="reg-password" placeholder="Минимум 6 символов" required minlength="6">
+          </div>
+          <label class="consent-row">
+            <input type="checkbox" id="reg-consent" required>
+            <span>Я даю согласие на обработку персональных данных и принимаю <a onclick="App.navigate('#/privacy')" style="cursor:pointer;">Политику конфиденциальности</a></span>
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Создать аккаунт</button>
+        </form>
+        <div class="auth-switch">
+          Уже зарегистрированы? <a onclick="App.navigate('#/login')">Войти</a>
+        </div>
+      </div></div>
+    `;
+  },
+
+  async handleRegister(e) {
+    e.preventDefault();
+    const name = document.getElementById('reg-name').value.trim();
+    const email = document.getElementById('reg-email').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const consent = document.getElementById('reg-consent').checked;
+    if (!consent) { toast('Отметьте согласие на обработку данных'); return; }
+    const res = await TrackbarDB.register({ name, email, password, consent });
+    if (res.error === 'exists') { toast('Email уже зарегистрирован'); return; }
+    if (res.error === 'consent_required') { toast('Нужно согласие на обработку данных'); return; }
+    if (res.error) { toast(res.message || 'Не удалось создать аккаунт'); return; }
+    App.state.business = res.business;
+    toast('Аккаунт создан!');
+    // Создаём демо-шаблон, чтобы человек сразу мог попробовать
+    await TrackbarDB.createTemplate(res.business.id, {
+      name: 'Стандартный заказ',
+      steps: ['Принят', 'В работе', 'Готов', 'Выдан клиенту']
+    });
+    App.navigate('#/dashboard');
+  },
+
+  login() {
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <div class="container auth-page"><div class="auth-card">
+        <h1 class="auth-title">С возвращением</h1>
+        <p class="auth-sub">Войдите, чтобы вести треки заказов.</p>
+        <form onsubmit="Views.handleLogin(event)">
+          <div class="field">
+            <label>Email</label>
+            <input class="input" type="email" id="login-email" required>
+          </div>
+          <div class="field">
+            <label>Пароль</label>
+            <input class="input" type="password" id="login-password" required>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">Войти</button>
+        </form>
+        <div class="auth-switch">
+          Нет аккаунта? <a onclick="App.navigate('#/register')">Создать</a>
+        </div>
+      </div></div>
+    `;
+  },
+
+  async handleLogin(e) {
+    e.preventDefault();
+    const email = document.getElementById('login-email').value.trim();
+    const password = document.getElementById('login-password').value;
+    const res = await TrackbarDB.login({ email, password });
+    if (res.error) { toast('Неверный email или пароль'); return; }
+    App.state.business = res.business;
+    toast('Добро пожаловать!');
+    App.navigate('#/dashboard');
+  },
+
+  async dashboard() {
+    const main = document.getElementById('main');
+    const tracks = await TrackbarDB.listTracksByBusiness(App.state.business.id);
+    const templates = await TrackbarDB.listTemplates(App.state.business.id);
+    const active = tracks.filter(t => !t.completedAt);
+    const done = tracks.filter(t => t.completedAt);
+
+    main.innerHTML = `
+      <div class="container dashboard">
+        <div class="page-header">
+          <h1 class="page-title">Заказы</h1>
+          <p class="page-sub">${escapeHtml(App.state.business.name)}</p>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat">
+            <div class="stat-label">Активные</div>
+            <div class="stat-value stat-value-accent">${active.length}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Завершено</div>
+            <div class="stat-value">${done.length}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Шаблонов</div>
+            <div class="stat-value">${templates.length}</div>
+          </div>
+        </div>
+
+        <div class="section-title">
+          <span>Заказы в работе</span>
+          <button class="btn btn-primary btn-sm" onclick="Views.openCreateTrack()">+ Новый заказ</button>
+        </div>
+
+        <div class="track-list" id="active-tracks">
+          ${active.length === 0 ? `
+            <div class="empty">
+              <div class="empty-title">Пока нет заказов</div>
+              <div class="empty-sub">Создайте первый, чтобы клиент мог отслеживать его по ссылке</div>
+              <button class="btn btn-primary" onclick="Views.openCreateTrack()">Создать заказ</button>
+            </div>
+          ` : active.map(t => Views.renderTrackCard(t)).join('')}
+        </div>
+
+        ${done.length > 0 ? `
+          <div class="section-title" style="margin-top:48px;"><span>Завершённые</span></div>
+          <div class="track-list">${done.map(t => Views.renderTrackCard(t)).join('')}</div>
+        ` : ''}
+      </div>
+    `;
+  },
+
+  renderTrackCard(track) {
+    const pct = (track.currentStep / track.steps.length) * 100;
+    const isDone = !!track.completedAt;
+    const statusClass = isDone ? 'done' : 'active';
+    const statusText = isDone ? 'Завершён' : `${track.steps[track.currentStep]?.label || ''}`;
+    return `
+      <div class="track-item ${isDone ? 'complete' : ''}" onclick="App.navigate('#/track/${track.id}')">
+        <div class="track-item-header">
+          <div>
+            <div class="track-item-title">${escapeHtml(track.customerName)}</div>
+            <div class="track-item-meta">#${track.id} · ${escapeHtml(track.templateName)} · ${timeAgo(track.createdAt)}</div>
+          </div>
+          <div class="status-pill ${statusClass}"><span class="dot"></span>${escapeHtml(statusText)}</div>
+        </div>
+        <div class="track-item-progress">
+          <div class="mini-progress"><div class="mini-progress-fill" style="width: ${pct}%"></div></div>
+          <div class="track-item-status">
+            <span>Этап ${Math.min(track.currentStep + 1, track.steps.length)} из ${track.steps.length}</span>
+            <span>${Math.round(pct)}%</span>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  async openCreateTrack() {
+    const templates = await TrackbarDB.listTemplates(App.state.business.id);
+    if (templates.length === 0) {
+      showModal('Сначала создайте шаблон', `
+        <p style="margin-bottom: 20px; color: var(--muted);">Шаблон — это набор этапов, через которые проходит ваш заказ (например: «Принят → В работе → Готов»). Шаблон можно использовать многократно.</p>
+        <button class="btn btn-primary btn-block" onclick="closeModal(); App.navigate('#/templates');">Создать шаблон</button>
+      `);
+      return;
+    }
+    showModal('Новый заказ', `
+      <form onsubmit="Views.handleCreateTrack(event)">
+        <div class="field">
+          <label>Имя клиента</label>
+          <input class="input" id="track-customer" placeholder="Иван Петров" required>
+        </div>
+        <div class="field">
+          <label>Контакт клиента</label>
+          <input class="input" id="track-contact" placeholder="+7 999 123-45-67 или email">
+          <div class="hint">Понадобится для отправки ссылки (в этой версии — копируете руками)</div>
+        </div>
+        <div class="field">
+          <label>Шаблон процесса</label>
+          <select class="select" id="track-template" required>
+            ${templates.map(t => `<option value="${t.id}">${escapeHtml(t.name)} (${t.steps.length} этапов)</option>`).join('')}
+          </select>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Создать заказ и получить ссылку</button>
+      </form>
+    `);
+  },
+
+  async handleCreateTrack(e) {
+    e.preventDefault();
+    const customerName = document.getElementById('track-customer').value.trim();
+    const customerContact = document.getElementById('track-contact').value.trim();
+    const templateId = document.getElementById('track-template').value;
+    const track = await TrackbarDB.createTrack(App.state.business.id, { templateId, customerName, customerContact });
+    closeModal();
+    toast('Заказ создан');
+    App.navigate(`#/track/${track.id}`);
+  },
+
+  // ---------- Комментарии (обе стороны) ----------
+  renderComments(track, side) {
+    const comments = track.comments || [];
+    const placeholder = side === 'business' ? 'Комментарий для клиента…' : 'Комментарий бизнесу…';
+    const items = comments.length ? comments.map(c => `
+      <div class="comment ${c.author}">
+        <div class="comment-head">
+          <span class="comment-author">${c.author === 'business' ? 'Бизнес' : 'Клиент'}</span>
+          <span class="comment-time">${formatTime(c.updatedAt || c.createdAt)}${c.updatedAt ? ' · изменено' : ''}</span>
+        </div>
+        <div class="comment-text" id="ctext-${c.id}">${escapeHtml(c.text)}</div>
+        ${c.mine ? `
+        <div class="comment-actions" id="cact-${c.id}">
+          <button class="btn btn-ghost btn-sm" onclick="Views.startEditComment('${track.id}','${c.id}')">Изменить</button>
+          <button class="btn btn-ghost btn-sm" onclick="Views.removeComment('${track.id}','${c.id}')">Удалить</button>
+        </div>` : ''}
+      </div>
+    `).join('') : `<div class="comment-empty">Пока нет комментариев.</div>`;
+    return `
+      <div class="card comments-card">
+        <h3 class="section-title" style="font-size: 18px; margin-bottom: 12px;">Комментарии</h3>
+        <div class="comments-list">${items}</div>
+        <div class="comment-form">
+          <textarea class="input" id="comment-input-${side}" rows="2" placeholder="${placeholder}"></textarea>
+          <div><button class="btn btn-secondary btn-sm" onclick="Views.submitComment('${track.id}','${side}')">Отправить</button></div>
+        </div>
+      </div>
+    `;
+  },
+
+  refreshTrack(trackId) {
+    if (window.location.hash.startsWith('#/track/')) Views.businessTrackDetail(trackId);
+    else Views.publicTrack(trackId);
+  },
+
+  async submitComment(trackId, side) {
+    const el = document.getElementById('comment-input-' + side);
+    const text = ((el && el.value) || '').trim();
+    if (!text) { toast('Введите текст'); return; }
+    const r = await TrackbarDB.addComment(trackId, text);
+    if (r && r.ok === false) { toast('Не удалось отправить'); return; }
+    if (el) el.value = '';
+    toast('Комментарий добавлен');
+    await Views.refreshTrack(trackId);
+  },
+
+  startEditComment(trackId, cid) {
+    const textEl = document.getElementById('ctext-' + cid);
+    const actEl = document.getElementById('cact-' + cid);
+    if (!textEl) return;
+    const current = textEl.textContent;
+    textEl.innerHTML = `
+      <textarea class="input" id="cedit-${cid}" rows="2"></textarea>
+      <div class="comment-actions">
+        <button class="btn btn-primary btn-sm" onclick="Views.saveEditComment('${trackId}','${cid}')">Сохранить</button>
+        <button class="btn btn-ghost btn-sm" onclick="Views.refreshTrack('${trackId}')">Отмена</button>
+      </div>`;
+    const ta = document.getElementById('cedit-' + cid);
+    if (ta) { ta.value = current; ta.focus(); }
+    if (actEl) actEl.style.display = 'none';
+  },
+
+  async saveEditComment(trackId, cid) {
+    const ta = document.getElementById('cedit-' + cid);
+    const text = ((ta && ta.value) || '').trim();
+    if (!text) { toast('Введите текст'); return; }
+    const r = await TrackbarDB.editComment(trackId, cid, text);
+    if (r && r.ok === false) { toast('Не удалось изменить'); return; }
+    toast('Комментарий изменён');
+    await Views.refreshTrack(trackId);
+  },
+
+  async removeComment(trackId, cid) {
+    if (!confirm('Удалить комментарий?')) return;
+    const r = await TrackbarDB.deleteComment(trackId, cid);
+    if (r && r.ok === false) { toast('Не удалось удалить'); return; }
+    toast('Комментарий удалён');
+    await Views.refreshTrack(trackId);
+  },
+
+  // ---------- Telegram / клиент ----------
+  copyTgSub() {
+    const input = document.getElementById('tg-sub-input');
+    if (!input) return;
+    input.select();
+    navigator.clipboard.writeText(input.value).then(() => toast('Ссылка скопирована'));
+  },
+
+  tgBlockPublic(track) {
+    if (!App.state.tgEnabled) return '';
+    const bot = App.state.tgBot;
+    const sub = bot ? `https://t.me/${bot}?start=${track.id}` : null;
+    if (App.state.customer) {
+      const c = App.state.customer;
+      const who = escapeHtml(c.firstName || c.username || 'клиент');
+      return `
+        <div class="card tg-card">
+          <div class="tg-row">
+            <span>Вы вошли как <strong>${who}</strong></span>
+            <span class="tg-links">
+              <button class="btn btn-ghost btn-sm" onclick="App.navigate('#/my')">Мои заказы</button>
+              <button class="btn btn-ghost btn-sm" onclick="Views.customerLogout()">Выйти</button>
+            </span>
+          </div>
+          ${sub ? `<a class="btn btn-secondary btn-sm" href="${sub}" target="_blank" style="margin-top:8px;">🔔 Получать статус в Telegram</a>` : ''}
+        </div>`;
+    }
+    return `
+      <div class="card tg-card">
+        <div style="font-size:14px; margin-bottom:10px;">Войдите через Telegram — комментарии и заказы привяжутся к вашему аккаунту и будут открываться с любого устройства.</div>
+        <label class="consent-row">
+          <input type="checkbox" id="tg-consent" onchange="Views.onConsentToggle()">
+          <span>Я даю согласие на обработку персональных данных и принимаю <a onclick="App.navigate('#/privacy')" style="cursor:pointer;">Политику конфиденциальности</a></span>
+        </label>
+        <div id="tg-login-box"><span class="muted" style="font-size:13px;">Отметьте согласие, чтобы войти через Telegram</span></div>
+        ${sub ? `<a class="btn btn-secondary btn-sm" href="${sub}" target="_blank" style="margin-top:10px;">🔔 Получать обновления статуса в Telegram</a>` : ''}
+      </div>`;
+  },
+
+  onConsentToggle() {
+    const ok = document.getElementById('tg-consent');
+    const box = document.getElementById('tg-login-box');
+    if (!box) return;
+    if (ok && ok.checked) { box.innerHTML = ''; Views.mountTelegramLogin(); }
+    else { box.innerHTML = '<span class="muted" style="font-size:13px;">Отметьте согласие, чтобы войти через Telegram</span>'; }
+  },
+
+  mountTelegramLogin() {
+    const box = document.getElementById('tg-login-box');
+    if (!box || !App.state.tgBot || App.state.customer) return;
+    const consent = document.getElementById('tg-consent');
+    if (!consent || !consent.checked) return; // без согласия виджет не показываем
+    box.innerHTML = '';
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://telegram.org/js/telegram-widget.js?22';
+    s.setAttribute('data-telegram-login', App.state.tgBot);
+    s.setAttribute('data-size', 'medium');
+    s.setAttribute('data-userpic', 'false');
+    s.setAttribute('data-request-access', 'write');
+    s.setAttribute('data-onauth', 'onTelegramAuth(user)');
+    box.appendChild(s);
+  },
+
+  async customerLogout() {
+    await TrackbarDB.customerLogout();
+    App.state.customer = null;
+    toast('Вы вышли');
+    const hash = window.location.hash;
+    if (hash.startsWith('#/t/')) Views.publicTrack(hash.slice(4).split('?')[0]);
+    else App.render();
+  },
+
+  async myOrders() {
+    const main = document.getElementById('main');
+    if (!App.state.customer) {
+      main.innerHTML = `<div class="container public-page"><div class="empty"><div class="empty-title">Нужно войти</div><div class="empty-sub">Откройте заказ по ссылке и войдите через Telegram.</div></div></div>`;
+      return;
+    }
+    main.innerHTML = `<div class="loading"><div class="spinner"></div>Загружаем ваши заказы…</div>`;
+    const tracks = await TrackbarDB.listMyTracks();
+    const c = App.state.customer;
+    main.innerHTML = `
+      <div class="container public-page">
+        <div class="page-header"><h1 class="page-title">Мои заказы</h1><p class="page-sub">${escapeHtml(c.firstName || c.username || '')}</p></div>
+        ${tracks.length ? tracks.map(t => {
+          const done = !!t.completedAt;
+          const label = done ? 'Готов ✓' : ((t.steps[t.currentStep] && t.steps[t.currentStep].label) || 'В работе');
+          return `<div class="card" style="cursor:pointer;" onclick="App.navigate('#/t/${t.id}')">
+            <div class="tg-row"><strong>${escapeHtml(t.businessName)}</strong><span class="status-pill ${done ? 'done' : 'active'}"><span class="dot"></span>${done ? 'Завершён' : 'В работе'}</span></div>
+            <div class="muted" style="font-size:13px;margin-top:4px;">Заказ #${t.id} · ${escapeHtml(label)}</div>
+          </div>`;
+        }).join('') : `<div class="empty"><div class="empty-title">Пока нет заказов</div><div class="empty-sub">Заказы появляются здесь после подписки через бота (кнопка на странице заказа).</div></div>`}
+        <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-ghost btn-sm" onclick="Views.customerLogout()">Выйти из Telegram</button>
+          <button class="btn btn-ghost btn-sm" onclick="Views.deleteMyData()" style="color:var(--danger,#c0392b);">Удалить мои данные</button>
+        </div>
+      </div>`;
+  },
+
+  async deleteMyData() {
+    if (!confirm('Удалить все ваши данные (профиль, привязки заказов, ваши комментарии)? Это необратимо.')) return;
+    const ok = await TrackbarDB.deleteCustomerAccount();
+    if (ok) { App.state.customer = null; toast('Данные удалены'); App.navigate('#/'); }
+    else { toast('Не удалось удалить'); }
+  },
+
+  privacy() {
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <div class="container public-page" style="max-width:760px;">
+        <div class="page-header"><h1 class="page-title">Политика конфиденциальности</h1></div>
+        <div class="card" style="line-height:1.6;font-size:14px;">
+          <p style="color:var(--muted);margin-bottom:16px;"><strong>Шаблон.</strong> Перед публикацией заполните данные оператора и согласуйте с юристом — это не юридическая консультация.</p>
+          <p><strong>1. Оператор.</strong> [Наименование / ИП ФИО], ИНН [___], адрес [___], эл. почта [___].</p>
+          <p><strong>2. Какие данные обрабатываем.</strong> Для бизнес-аккаунта: название, email. Для клиента: имя, контакт, при входе через Telegram — Telegram-идентификатор и имя, при добровольном шаринге — номер телефона; а также текст комментариев к заказу.</p>
+          <p><strong>3. Цели.</strong> Ведение и отслеживание статуса заказов, уведомления клиента о статусе, обратная связь по заказу.</p>
+          <p><strong>4. Правовое основание.</strong> Согласие субъекта (ст. 6, 9 152-ФЗ), а также исполнение договора/оказание услуги.</p>
+          <p><strong>5. Хранение.</strong> Данные хранятся в зашифрованной базе на серверах на территории РФ в течение срока оказания услуги и [срок] после, затем удаляются.</p>
+          <p><strong>6. Передача.</strong> При использовании входа и уведомлений через Telegram данные передаются в сервис Telegram (трансграничная обработка). Иным третьим лицам данные не передаются, кроме случаев, предусмотренных законом.</p>
+          <p><strong>7. Права субъекта.</strong> Вы можете отозвать согласие и потребовать удаления данных — кнопка «Удалить мои данные» в разделе «Мои заказы» или по адресу [email оператора].</p>
+          <p><strong>8. Безопасность.</strong> Применяются шифрование базы, хеширование паролей, ограничение доступа и иные меры по ст. 19 152-ФЗ.</p>
+          <p style="color:var(--muted);margin-top:16px;">Версия: 2025-05-30</p>
+        </div>
+        <div style="margin-top:16px;"><button class="btn btn-secondary btn-sm" onclick="history.back()">Назад</button></div>
+      </div>`;
+  },
+
+  async businessTrackDetail(trackId) {
+    const main = document.getElementById('main');
+    const track = await TrackbarDB.getTrack(trackId);
+    if (!track || track.businessId !== App.state.business.id) {
+      main.innerHTML = `<div class="container dashboard"><div class="empty"><div class="empty-title">Заказ не найден</div></div></div>`;
+      return;
+    }
+    const shareUrl = buildShareUrl(track.id);
+    const isDone = !!track.completedAt;
+    const canAdvance = track.currentStep < track.steps.length;
+    const canRewind = track.currentStep > 0;
+
+    main.innerHTML = `
+      <div class="container dashboard">
+        <button class="btn btn-ghost btn-sm" onclick="App.navigate('#/dashboard')" style="margin-bottom: 16px;">← Все заказы</button>
+
+        <div class="tracker-header">
+          <div>
+            <h1 class="tracker-title">${escapeHtml(track.customerName)}</h1>
+            <div class="tracker-id">#${track.id} · ${escapeHtml(track.templateName)} · создан ${timeAgo(track.createdAt)}</div>
+          </div>
+          <div class="status-pill ${isDone ? 'done' : 'active'}">
+            <span class="dot"></span>${isDone ? 'Завершён' : 'В работе'}
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="track-progress"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line);">
+            ${canAdvance ? `<button class="btn btn-primary" onclick="Views.advance('${track.id}')">
+              ${track.currentStep + 1 === track.steps.length ? 'Завершить заказ ✓' : `→ Этап «${escapeHtml(track.steps[track.currentStep].label)}» завершён`}
+            </button>` : ''}
+            ${canRewind ? `<button class="btn btn-secondary" onclick="Views.rewind('${track.id}')">← Откатить этап</button>` : ''}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title" style="font-size: 18px; margin-bottom: 12px;">Ссылка для клиента</h3>
+          <p class="muted" style="font-size: 13px; margin-bottom: 12px;">Отправьте эту ссылку клиенту в WhatsApp / Telegram / SMS — он увидит прогресс без регистрации.</p>
+          <div class="share-box">
+            <input class="share-link" value="${shareUrl}" readonly id="share-input">
+            <button class="btn btn-secondary btn-sm" onclick="Views.copyShare()">Копировать</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-secondary btn-sm" href="https://wa.me/?text=${encodeURIComponent('Отслеживайте ваш заказ: ' + shareUrl)}" target="_blank">WhatsApp</a>
+            <a class="btn btn-secondary btn-sm" href="https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent('Отслеживайте ваш заказ')}" target="_blank">Telegram</a>
+            <button class="btn btn-secondary btn-sm" onclick="Views.openPublicPreview('${track.id}')">Открыть как клиент →</button>
+          </div>
+          ${App.state.tgBot ? `
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
+            <p class="muted" style="font-size:13px;margin-bottom:8px;">Ссылка для уведомлений в Telegram (клиент жмёт «Старт» — и получает пуши о статусе):</p>
+            <div class="share-box">
+              <input class="share-link" value="https://t.me/${App.state.tgBot}?start=${track.id}" readonly id="tg-sub-input">
+              <button class="btn btn-secondary btn-sm" onclick="Views.copyTgSub()">Копировать</button>
+            </div>
+          </div>` : ''}
+        </div>
+
+        ${track.customerContact ? `
+        <div class="card">
+          <div class="card-meta">Контакт клиента</div>
+          <div style="font-size: 16px; margin-top: 4px;">${escapeHtml(track.customerContact)}</div>
+        </div>` : ''}
+
+        <div class="card">
+          <h3 class="section-title" style="font-size: 18px; margin-bottom: 12px;">История</h3>
+          ${track.events.slice().reverse().map(e => `
+            <div class="timeline-event">
+              <div class="timeline-time">${formatTime(e.time)}</div>
+              <div class="timeline-text">${escapeHtml(e.text)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${Views.renderComments(track, 'business')}
+      </div>
+    `;
+    Views.renderProgressSteps('track-progress', track.steps, track.currentStep);
+  },
+
+  async advance(trackId) {
+    await TrackbarDB.advanceTrack(trackId);
+    toast('Этап обновлён');
+    await Views.businessTrackDetail(trackId);
+  },
+  async rewind(trackId) {
+    await TrackbarDB.rewindTrack(trackId);
+    toast('Этап откачен');
+    await Views.businessTrackDetail(trackId);
+  },
+  copyShare() {
+    const input = document.getElementById('share-input');
+    input.select();
+    navigator.clipboard.writeText(input.value).then(() => toast('Ссылка скопирована'));
+  },
+  openPublicPreview(trackId) {
+    window.open(`#/t/${trackId}`, '_blank');
+  },
+
+  async templates() {
+    const main = document.getElementById('main');
+    const templates = await TrackbarDB.listTemplates(App.state.business.id);
+    main.innerHTML = `
+      <div class="container dashboard">
+        <div class="page-header">
+          <h1 class="page-title">Шаблоны процессов</h1>
+          <p class="page-sub">Этапы, через которые проходят ваши заказы. Один раз настроили — много раз используете.</p>
+        </div>
+
+        <div class="section-title">
+          <span>Ваши шаблоны</span>
+          <button class="btn btn-primary btn-sm" onclick="Views.openCreateTemplate()">+ Новый шаблон</button>
+        </div>
+
+        ${templates.length === 0 ? `
+          <div class="empty">
+            <div class="empty-title">Пока нет шаблонов</div>
+            <div class="empty-sub">Шаблон описывает этапы процесса. Например: «Принят → Диагностика → Ремонт → Готов»</div>
+            <button class="btn btn-primary" onclick="Views.openCreateTemplate()">Создать первый шаблон</button>
+          </div>
+        ` : `
+          <div class="track-list">
+            ${templates.map(t => `
+              <div class="card card-hover">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">${escapeHtml(t.name)}</div>
+                    <div class="card-meta">${t.steps.length} этапов · создан ${timeAgo(t.createdAt)}</div>
+                  </div>
+                  <button class="btn btn-ghost btn-sm btn-danger" onclick="Views.deleteTemplate('${t.id}')">Удалить</button>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                  ${t.steps.map((s, i) => `
+                    <span style="font-size:13px; padding: 4px 10px; background: var(--paper-2); border-radius: 4px;">
+                      <span class="mono" style="font-size:10px; color: var(--muted);">${i+1}</span> ${escapeHtml(s)}
+                    </span>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  },
+
+  openCreateTemplate() {
+    showModal('Новый шаблон', `
+      <form onsubmit="Views.handleCreateTemplate(event)">
+        <div class="field">
+          <label>Название шаблона</label>
+          <input class="input" id="tpl-name" placeholder="Например: Ремонт автомобиля" required>
+        </div>
+        <div class="field">
+          <label>Этапы процесса</label>
+          <div class="step-editor-list" id="step-list"></div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="Views.addStepInput()">+ Добавить этап</button>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" style="margin-top: 16px;">Сохранить шаблон</button>
+      </form>
+    `, () => {
+      Views.addStepInput();
+      Views.addStepInput();
+      Views.addStepInput();
+    });
+  },
+
+  addStepInput() {
+    const list = document.getElementById('step-list');
+    if (!list) return;
+    const num = list.children.length + 1;
+    const div = document.createElement('div');
+    div.className = 'step-editor-item';
+    div.innerHTML = `
+      <div class="step-editor-num">${num}</div>
+      <input class="step-editor-input" placeholder="Название этапа">
+      <button type="button" class="step-editor-remove" onclick="this.parentElement.remove(); Views.renumberSteps();">×</button>
+    `;
+    list.appendChild(div);
+    div.querySelector('input').focus();
+  },
+
+  renumberSteps() {
+    const list = document.getElementById('step-list');
+    if (!list) return;
+    [...list.children].forEach((item, i) => {
+      item.querySelector('.step-editor-num').textContent = i + 1;
+    });
+  },
+
+  async handleCreateTemplate(e) {
+    e.preventDefault();
+    const name = document.getElementById('tpl-name').value.trim();
+    const inputs = [...document.querySelectorAll('#step-list input')];
+    const steps = inputs.map(i => i.value.trim()).filter(Boolean);
+    if (steps.length < 2) {
+      toast('Минимум 2 этапа');
+      return;
+    }
+    await TrackbarDB.createTemplate(App.state.business.id, { name, steps });
+    closeModal();
+    toast('Шаблон создан');
+    await Views.templates();
+  },
+
+  async deleteTemplate(id) {
+    if (!confirm('Удалить шаблон?')) return;
+    await TrackbarDB.deleteTemplate(App.state.business.id, id);
+    await Views.templates();
+  },
+
+  // ---------- Settings / Backup ----------
+  async openSettings() {
+    const currentTheme = Theme.get();
+    showModal('Настройки и данные', `
+      <h3 style="font-family: var(--display); font-size: 18px; margin-bottom: 8px;">Тема оформления</h3>
+      <p class="muted" style="font-size: 13px; margin-bottom: 12px;">Выберите тему интерфейса.</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px;">
+        <button class="btn btn-sm ${currentTheme === 'light' ? 'btn-primary' : 'btn-secondary'}" onclick="Views.setTheme('light')">☀ Светлая</button>
+        <button class="btn btn-sm ${currentTheme === 'dark' ? 'btn-primary' : 'btn-secondary'}" onclick="Views.setTheme('dark')">☾ Тёмная</button>
+        <button class="btn btn-sm ${currentTheme === 'auto' ? 'btn-primary' : 'btn-secondary'}" onclick="Views.setTheme('auto')">⊜ Авто</button>
+      </div>
+
+      <div style="background: var(--paper-2); padding: 16px; border-radius: var(--radius); margin-bottom: 20px;">
+        <div class="mono" style="color: var(--muted); margin-bottom: 6px;">Локальное хранилище</div>
+        <div style="font-size: 14px; line-height: 1.5;">Данные хранятся в браузере на этом устройстве. Размер: <strong id="data-size">…</strong></div>
+      </div>
+
+      <h3 style="font-family: var(--display); font-size: 18px; margin-bottom: 8px;">Резервная копия</h3>
+      <p class="muted" style="font-size: 13px; margin-bottom: 12px;">Скачайте файл с вашими данными. Если очистите кэш браузера или захотите перенести данные на другое устройство — потом загрузите этот файл обратно.</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px;">
+        <button class="btn btn-primary btn-sm" onclick="Views.exportData()">Скачать бэкап</button>
+        <label class="btn btn-secondary btn-sm" style="cursor: pointer;">
+          Загрузить бэкап
+          <input type="file" accept=".json" onchange="Views.importData(event)" style="display:none;">
+        </label>
+      </div>
+
+      <h3 style="font-family: var(--display); font-size: 18px; margin-bottom: 8px;">Установка как приложение</h3>
+      <p class="muted" style="font-size: 13px; margin-bottom: 16px;">На телефоне: меню браузера → «Добавить на главный экран». На компьютере (Chrome / Edge): значок ⊕ в адресной строке.</p>
+
+      <h3 style="font-family: var(--display); font-size: 18px; margin-bottom: 8px; color: #c0392b;">Опасная зона</h3>
+      <p class="muted" style="font-size: 13px; margin-bottom: 12px;">Полное удаление всех данных приложения с этого устройства. Это действие нельзя отменить.</p>
+      <button class="btn btn-secondary btn-sm btn-danger" onclick="Views.wipeData()">Удалить все данные</button>
+    `);
+    try {
+      const data = await TrackbarDB.exportData();
+      const kb = (JSON.stringify(data).length / 1024).toFixed(1);
+      const el = document.getElementById('data-size');
+      if (el) el.textContent = kb + ' КБ';
+    } catch (e) {}
+  },
+
+  setTheme(theme) {
+    Theme.set(theme);
+    const btn = document.getElementById('theme-toggle-btn');
+    if (btn) {
+      btn.innerHTML = Theme.iconHtml();
+      btn.title = Theme.titleHtml();
+    }
+    Views.openSettings(); // Перерисовываем модалку, чтобы обновились active-кнопки
+  },
+
+  async exportData() {
+    const data = await TrackbarDB.exportData();
+    const blob = new Blob([JSON.stringify({ version: 1, exportedAt: Date.now(), data }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const date = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `trackbar-backup-${date}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast('Бэкап скачан');
+  },
+
+  importData(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        const data = parsed.data || parsed;
+        if (!data || typeof data !== 'object') throw new Error('Invalid backup');
+        if (!confirm('Загрузить этот бэкап? Текущие данные будут заменены.')) return;
+        await TrackbarDB.importData(data);
+        toast('Бэкап восстановлен. Перезагружаем...');
+        closeModal();
+        setTimeout(() => window.location.reload(), 1000);
+      } catch (err) {
+        toast('Не удалось прочитать файл бэкапа');
+        console.error(err);
+      }
+    };
+    reader.readAsText(file);
+  },
+
+  async wipeData() {
+    if (!confirm('Точно удалить ВЕСЬ аккаунт и все данные?')) return;
+    if (!confirm('Это действие необратимо. Подтверждаете?')) return;
+    await TrackbarDB.wipeAccount();
+    App.state.business = null;
+    toast('Данные удалены');
+    setTimeout(() => { window.location.hash = '#/'; window.location.reload(); }, 800);
+  },
+
+  async publicTrack(trackId) {
+    const main = document.getElementById('main');
+    // На клиентской странице в шапке — только переключатель темы (никаких "Войти/Начать")
+    const nav = document.getElementById('header-nav');
+    if (nav) {
+      nav.innerHTML = `<button id="theme-toggle-btn" class="theme-toggle" onclick="Theme.cycle()" aria-label="Переключить тему" title="${Theme.titleHtml()}">${Theme.iconHtml()}</button>`;
+    }
+    main.innerHTML = `<div class="loading"><div class="spinner"></div>Загружаем ваш заказ...</div>`;
+    const track = await TrackbarDB.getTrack(trackId);
+    if (!track) {
+      main.innerHTML = `
+        <div class="container public-page">
+          <div class="empty">
+            <div class="empty-title">Заказ не найден</div>
+            <div class="empty-sub">Возможно, ссылка устарела или содержит ошибку</div>
+          </div>
+        </div>`;
+      return;
+    }
+    const business = await TrackbarDB.getBusiness(track.businessId);
+    const isDone = !!track.completedAt;
+
+    main.innerHTML = `
+      <div class="container public-page">
+        <div class="public-business">
+          <div class="business-avatar">${getInitials(business.name)}</div>
+          <div>
+            <div class="business-name">${escapeHtml(business.name)}</div>
+            <div class="business-meta">Заказ #${track.id} для ${escapeHtml(track.customerName)}</div>
+          </div>
+        </div>
+
+        <div class="hero-eyebrow" style="margin-bottom:8px;">${isDone ? 'Заказ завершён' : 'Текущий статус'}</div>
+        <h1 class="display" style="font-size: clamp(28px, 5vw, 44px); margin-bottom: 32px;">
+          ${isDone ? 'Ваш заказ готов ✓' : escapeHtml(track.steps[track.currentStep]?.label || '')}
+        </h1>
+
+        <div id="public-progress"></div>
+
+        ${Views.tgBlockPublic(track)}
+
+        ${isDone ? `
+          <div class="card" style="margin-top: 32px; text-align: center;">
+            <h3 style="font-family: var(--display); font-size: 22px; margin-bottom: 8px;">Спасибо за заказ!</h3>
+            <p class="muted" style="margin-bottom: 16px;">Если всё прошло хорошо, поделитесь отзывом — это очень поможет ${escapeHtml(business.name)}.</p>
+            <button class="btn btn-accent" onclick="toast('В реальной версии — ссылка на Яндекс.Карты / 2ГИС / Отзовик')">Оставить отзыв</button>
+          </div>
+        ` : ''}
+
+        <div class="timeline">
+          <h3>История заказа</h3>
+          ${track.events.slice().reverse().map(e => `
+            <div class="timeline-event">
+              <div class="timeline-time">${formatTime(e.time)}</div>
+              <div class="timeline-text">${escapeHtml(e.text)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${Views.renderComments(track, 'customer')}
+
+        <div style="text-align: center; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted);">
+          Эта страница обновляется автоматически. Powered by <strong style="color: var(--ink);">TRACKBAR</strong>
+        </div>
+      </div>
+    `;
+    Views.renderProgressSteps('public-progress', track.steps, track.currentStep);
+    Views.mountTelegramLogin();
+
+    // Авто-обновление каждые 5 секунд для клиентского представления
+    if (!window._publicRefresh) {
+      window._publicRefresh = setInterval(async () => {
+        if (window.location.hash.startsWith('#/t/')) {
+          const fresh = await TrackbarDB.getTrack(trackId);
+          const sig = (t) => (t.comments || []).map(x => x.id + ':' + (x.updatedAt || 0)).join(',');
+          if (fresh && (fresh.currentStep !== track.currentStep || fresh.events.length !== track.events.length || sig(fresh) !== sig(track))) {
+            Views.publicTrack(trackId);
+          }
+        } else {
+          clearInterval(window._publicRefresh);
+          window._publicRefresh = null;
+        }
+      }, 5000);
+    }
+  }
+};
+
+// Колбэк Telegram Login Widget (вызывается виджетом после входа)
+window.onTelegramAuth = async function (user) {
+  const consentEl = document.getElementById('tg-consent');
+  const consent = consentEl ? consentEl.checked : false;
+  if (!consent) { toast('Отметьте согласие на обработку данных'); return; }
+  const r = await TrackbarDB.telegramLogin(user, consent);
+  if (r && r.customer) {
+    App.state.customer = r.customer;
+    toast('Вы вошли через Telegram');
+    const hash = window.location.hash;
+    if (hash.startsWith('#/t/')) Views.publicTrack(hash.slice(4).split('?')[0]);
+    else App.render();
+  } else {
+    toast('Не удалось войти через Telegram');
+  }
+};
+
+// ---------- START ----------
+App.init();
+</script>
+</body>
+</html>
