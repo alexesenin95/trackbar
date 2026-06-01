@@ -498,6 +498,19 @@
   .consent-row input { margin-top: 2px; flex-shrink: 0; }
   .consent-row a { color: var(--ink); }
 </style>
+<style>
+  /* ---------- Аналитика ---------- */
+  .bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 170px; padding-top: 8px; }
+  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+  .bar { width: 100%; max-width: 30px; min-height: 2px; background: var(--accent); border-radius: 4px 4px 0 0; transition: height .3s ease; }
+  .bar-val { font-size: 11px; color: var(--muted); height: 14px; }
+  .bar-x { font-size: 10px; color: var(--muted); }
+  .distro-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+  .distro-label { flex: 0 0 42%; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .distro-track { flex: 1; background: var(--line); border-radius: 6px; height: 10px; overflow: hidden; }
+  .distro-fill { height: 100%; background: var(--accent); border-radius: 6px; transition: width .3s ease; }
+  .distro-num { flex: 0 0 auto; font-size: 14px; font-weight: 600; min-width: 24px; text-align: right; }
+</style>
 </head>
 <body>
 <div class="app" id="app"></div>
@@ -694,6 +707,7 @@ const TrackbarDB = {
   async deleteCustomerAccount() { const r = await api.del('/customer/account'); return r.ok; },
   async customerLogout() { await api.post('/customer/logout'); },
   async listMyTracks() { const r = await api.get('/customer/tracks'); return r.data.tracks || []; },
+  async getStats() { const r = await api.get('/stats'); return r.data.stats || null; },
 
   // ---- Businesses ----
   async getBusiness(id) {
@@ -826,6 +840,9 @@ const App = {
     } else if (hash === '#/dashboard') {
       if (!this.state.business) { this.navigate('#/login'); return; }
       await Views.dashboard();
+    } else if (hash === '#/stats') {
+      if (!this.state.business) { this.navigate('#/login'); return; }
+      await Views.stats();
     } else if (hash === '#/templates') {
       if (!this.state.business) { this.navigate('#/login'); return; }
       await Views.templates();
@@ -849,6 +866,7 @@ const App = {
     if (this.state.business) {
       nav.innerHTML = `
         <button class="btn btn-ghost btn-sm hide-mobile" onclick="App.navigate('#/dashboard')">Заказы</button>
+        <button class="btn btn-ghost btn-sm hide-mobile" onclick="App.navigate('#/stats')">Аналитика</button>
         <button class="btn btn-ghost btn-sm hide-mobile" onclick="App.navigate('#/templates')">Шаблоны</button>
         ${themeBtn}
         <button class="btn btn-ghost btn-sm" onclick="Views.openSettings()" title="Настройки и бэкап">⚙</button>
@@ -1097,9 +1115,12 @@ const Views = {
 
     main.innerHTML = `
       <div class="container dashboard">
-        <div class="page-header">
-          <h1 class="page-title">Заказы</h1>
-          <p class="page-sub">${escapeHtml(App.state.business.name)}</p>
+        <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;">
+          <div><h1 class="page-title">Заказы</h1><p class="page-sub">${escapeHtml(App.state.business.name)}</p></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-ghost btn-sm" onclick="App.navigate('#/stats')">📊 Аналитика</button>
+            <a class="btn btn-secondary btn-sm" href="/api/export.xlsx">⬇ Скачать XLS</a>
+          </div>
         </div>
 
         <div class="stats-grid">
@@ -1412,6 +1433,59 @@ const Views = {
           <p style="color:var(--muted);margin-top:16px;">Версия: 2025-05-30</p>
         </div>
         <div style="margin-top:16px;"><button class="btn btn-secondary btn-sm" onclick="history.back()">Назад</button></div>
+      </div>`;
+  },
+
+  async stats() {
+    const main = document.getElementById('main');
+    main.innerHTML = `<div class="loading"><div class="spinner"></div>Считаем аналитику…</div>`;
+    const s = await TrackbarDB.getStats();
+    if (!s) { main.innerHTML = `<div class="container dashboard"><div class="empty"><div class="empty-title">Нет данных</div></div></div>`; return; }
+
+    const maxDay = Math.max(1, ...s.createdSeries.map(d => d.count));
+    const bars = s.createdSeries.map(d => {
+      const h = Math.round((d.count / maxDay) * 100);
+      return `<div class="bar-col" title="${d.date}: ${d.count}">
+        <div class="bar-val">${d.count || ''}</div>
+        <div class="bar" style="height:${h}%"></div>
+        <div class="bar-x">${d.date.slice(8,10)}.${d.date.slice(5,7)}</div>
+      </div>`;
+    }).join('');
+
+    const distro = (rows, maxV) => rows.length ? rows.map(x => `
+      <div class="distro-row">
+        <div class="distro-label">${escapeHtml(x.label || x.name)}</div>
+        <div class="distro-track"><div class="distro-fill" style="width:${Math.round((x.count / maxV) * 100)}%"></div></div>
+        <div class="distro-num">${x.count}</div>
+      </div>`).join('') : '<div class="muted" style="font-size:13px;">Нет данных</div>';
+
+    const stageMax = Math.max(1, ...s.byStage.map(x => x.count));
+    const tplMax = Math.max(1, ...s.byTemplate.map(x => x.count));
+
+    main.innerHTML = `
+      <div class="container dashboard">
+        <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;">
+          <div><h1 class="page-title">Аналитика</h1><p class="page-sub">${escapeHtml(App.state.business.name)}</p></div>
+          <a class="btn btn-secondary btn-sm" href="/api/export.xlsx">⬇ Скачать XLS</a>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat"><div class="stat-label">Всего заказов</div><div class="stat-value">${s.total}</div></div>
+          <div class="stat"><div class="stat-label">Активные</div><div class="stat-value stat-value-accent">${s.active}</div></div>
+          <div class="stat"><div class="stat-label">Завершено</div><div class="stat-value">${s.completed}</div></div>
+          <div class="stat"><div class="stat-label">Доля завершённых</div><div class="stat-value">${s.completionRate}%</div></div>
+          <div class="stat"><div class="stat-label">Ср. срок, дней</div><div class="stat-value">${s.avgCompletionDays != null ? s.avgCompletionDays : '—'}</div></div>
+          <div class="stat"><div class="stat-label">Подписаны в Telegram</div><div class="stat-value">${s.telegramSubscribed}</div></div>
+        </div>
+
+        <div class="section-title"><span>Новые заказы за 14 дней</span></div>
+        <div class="card"><div class="bar-chart">${bars}</div></div>
+
+        <div class="section-title"><span>Заказы по этапам (сейчас в работе)</span></div>
+        <div class="card">${s.byStage.length ? distro(s.byStage, stageMax) : '<div class="muted" style="font-size:13px;">Нет активных заказов</div>'}</div>
+
+        <div class="section-title"><span>Заказы по шаблонам</span></div>
+        <div class="card">${distro(s.byTemplate, tplMax)}</div>
       </div>`;
   },
 
