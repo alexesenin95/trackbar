@@ -11,6 +11,7 @@ const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
 const tg = require('./telegram');
+const ExcelJS = require('exceljs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -475,6 +476,98 @@ app.post('/api/tracks/:id/events', requireAuth, (req, res) => {
 // ============================================================
 //  ЭКСПОРТ / ИМПОРТ / УДАЛЕНИЕ (только свои данные)
 // ============================================================
+// ---------- Аналитика и выгрузка ----------
+function commentCount(trackId) {
+  return trackComments(trackId).length;
+}
+function computeStats(bizId) {
+  const tracks = db.prepare('SELECT * FROM tracks WHERE business_id=?').all(bizId);
+  const DAY = 86400000;
+  let completed = 0, active = 0, sumDays = 0, completedTimed = 0, tgSub = 0, commentsTotal = 0;
+  const byTemplate = {}, byStage = {};
+
+  // последние 14 дней (по дню создания)
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const days = [];
+  for (let i = 13; i >= 0; i--) {
+    const ts = start.getTime() - i * DAY;
+    days.push({ ts, date: new Date(ts).toISOString().slice(0, 10), count: 0 });
+  }
+
+  for (const r of tracks) {
+    const steps = JSON.parse(r.steps);
+    const done = !!r.completed_at;
+    if (done) {
+      completed++;
+      if (r.created_at && r.completed_at) { sumDays += (r.completed_at - r.created_at) / DAY; completedTimed++; }
+    } else {
+      active++;
+      const label = (steps[r.current_step] && steps[r.current_step].label) || '—';
+      byStage[label] = (byStage[label] || 0) + 1;
+    }
+    const tname = r.template_name || '—';
+    byTemplate[tname] = (byTemplate[tname] || 0) + 1;
+    if (r.notify_chat_id) tgSub++;
+    commentsTotal += commentCount(r.id);
+    for (const d of days) {
+      if (r.created_at >= d.ts && r.created_at < d.ts + DAY) { d.count++; break; }
+    }
+  }
+  const total = tracks.length;
+  return {
+    total, active, completed,
+    completionRate: total ? Math.round((completed / total) * 100) : 0,
+    avgCompletionDays: completedTimed ? +(sumDays / completedTimed).toFixed(1) : null,
+    telegramSubscribed: tgSub,
+    commentsTotal,
+    createdSeries: days.map((d) => ({ date: d.date, count: d.count })),
+    byTemplate: Object.entries(byTemplate).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+    byStage: Object.entries(byStage).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
+app.get('/api/stats', requireAuth, (req, res) => {
+  res.json({ stats: computeStats(req.business.id) });
+});
+
+app.get('/api/export.xlsx', requireAuth, async (req, res) => {
+  const tracks = db.prepare('SELECT * FROM tracks WHERE business_id=? ORDER BY created_at DESC').all(req.business.id);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Заказы');
+  ws.columns = [
+    { header: 'ID', key: 'id', width: 12 },
+    { header: 'Шаблон', key: 'tpl', width: 22 },
+    { header: 'Клиент', key: 'name', width: 20 },
+    { header: 'Контакт', key: 'contact', width: 20 },
+    { header: 'Статус', key: 'status', width: 12 },
+    { header: 'Текущий этап', key: 'stage', width: 24 },
+    { header: 'Прогресс, %', key: 'progress', width: 12 },
+    { header: 'Создан', key: 'created', width: 20 },
+    { header: 'Завершён', key: 'completed', width: 20 },
+    { header: 'Дней в работе', key: 'days', width: 14 },
+    { header: 'Комментариев', key: 'comments', width: 14 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  const fmt = (ts) => (ts ? new Date(ts).toLocaleString('ru-RU') : '');
+  for (const r of tracks) {
+    const steps = JSON.parse(r.steps);
+    const done = !!r.completed_at;
+    const stage = done ? 'Завершён' : ((steps[r.current_step] && steps[r.current_step].label) || '—');
+    const progress = steps.length ? Math.round((r.current_step / steps.length) * 100) : 0;
+    const days = done && r.created_at && r.completed_at ? +((r.completed_at - r.created_at) / 86400000).toFixed(1) : '';
+    ws.addRow({
+      id: r.id, tpl: r.template_name || '', name: r.customer_name || '', contact: r.customer_contact || '',
+      status: done ? 'Завершён' : 'В работе', stage, progress,
+      created: fmt(r.created_at), completed: fmt(r.completed_at), days, comments: commentCount(r.id),
+    });
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  const fname = `trackbar-orders-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+  res.send(Buffer.from(buf));
+});
+
 app.get('/api/export', requireAuth, (req, res) => {
   const templates = db.prepare('SELECT * FROM templates WHERE business_id=?').all(req.business.id)
     .map((r) => ({ id: r.id, name: r.name, steps: JSON.parse(r.steps), createdAt: r.created_at }));
