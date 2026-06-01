@@ -624,6 +624,25 @@ function handleTelegramUpdate(update) {
       }
     }
     tg.sendMessage(chatId, 'Привет! Откройте ссылку на ваш заказ, чтобы получать уведомления о статусе.');
+    return;
+  }
+
+  // Любой другой текст от клиента — это его комментарий к заказу (появится на сайте)
+  const body = text.trim();
+  if (body && !body.startsWith('/')) {
+    const cust = upsertCustomer({ telegramId: from.id, firstName: from.first_name, username: from.username });
+    recordCustomerConsent(cust.id);
+    // привязываем к последнему заказу, на который подписан этот чат
+    const row = db.prepare('SELECT * FROM tracks WHERE notify_chat_id=? ORDER BY created_at DESC LIMIT 1').get(String(chatId));
+    if (!row) {
+      tg.sendMessage(chatId, 'Сначала откройте ссылку на ваш заказ и нажмите «Старт» — тогда я пойму, к какому заказу относится сообщение.');
+      return;
+    }
+    const cid = randId('cmt_');
+    db.prepare(
+      'INSERT INTO comments (id, track_id, author, author_token, customer_id, text, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)'
+    ).run(cid, row.id, 'customer', null, cust.id, body.slice(0, 2000), now(), null);
+    tg.sendMessage(chatId, `Сообщение добавлено к заказу #${row.id} ✅`);
   }
 }
 
